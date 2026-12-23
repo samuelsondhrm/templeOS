@@ -53,7 +53,7 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
     // Check whether memory is enough for the executable and additional frame for user stack
     uint32_t page_frame_count_needed = ceil_div(request.buffer_size + PAGE_FRAME_SIZE, PAGE_FRAME_SIZE);
     if (page_frame_count_needed == 0) page_frame_count_needed = 1;
-    if (!paging_allocate_check(page_frame_count_needed) || page_frame_count_needed > PROCESS_PAGE_FRAME_COUNT_MAX) {
+    if (!paging_allocate_check(page_frame_count_needed * PAGE_FRAME_SIZE) || page_frame_count_needed > PROCESS_PAGE_FRAME_COUNT_MAX) {
         retcode = PROCESS_CREATE_FAIL_NOT_ENOUGH_MEMORY;
         goto exit_cleanup;
     }
@@ -105,10 +105,9 @@ int32_t process_create_user_process(struct EXT2DriverRequest request) {
     int8_t res = read(read_req);
     
     if (res != 0) {
-        new_pcb->metadata.state = Inactive;
-        process_manager_state.active_process_count--;
-        retcode = -1;
+        retcode = PROCESS_CREATE_FAIL_FS_READ_FAILURE;
         paging_use_page_directory(previous_pd);
+        paging_free_page_directory(new_pd);
         goto exit_cleanup;
     } 
 
