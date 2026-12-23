@@ -885,7 +885,6 @@ static void cmd_ps(void) {
     
     // Loop strictly up to 'count'
     for (int i = 0; i < count; i++) {
-        print_int(procs[i].pid, 0x0F);
         if (procs[i].state == 0 && procs[i].pid == 0) {
             continue;
         }
