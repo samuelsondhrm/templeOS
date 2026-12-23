@@ -31,6 +31,8 @@ void framebuffer_scroll_up(void) {
 
 void framebuffer_set_cursor(uint8_t r, uint8_t c) {
     uint16_t pos = r * 80 + c;
+    NEWLINE_POS = r;
+    COLUMN = c;
 
     // port 0x3D4 is the port for VGA I/O i suppose
     out(CURSOR_PORT_CMD, 14);
