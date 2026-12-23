@@ -766,6 +766,8 @@ static void save_path_config() {
     if (offset > 0) buffer[offset-1] = '\0'; // Replace last \n with \0 for safety
     else buffer[0] = '\0';
 
+    delete_file("/" PATH_CFG_FILE); // write() does not overwrite an existing file
+
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .buffer_size = offset, // Write exact size
