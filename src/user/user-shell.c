@@ -959,7 +959,10 @@ static void cmd_kill(char *pid_str) {
     int32_t res = 0;
     syscall_kill(pid, &res);
     
-
+    if (res != 0) {
+        print_str("kill: no such pid\n", 0x0C);
+        return;
+    }
     
     print_str("Kill signal sent to PID ", 0x0A);
     print_int(pid, 0x0A);

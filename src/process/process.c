@@ -188,7 +188,7 @@ void process_terminate_current(int status) {
 // returns 0 on success, non-zero on failure (e.g., pid not found)
 int32_t process_terminate_by_pid(uint32_t pid) {
     for (int i = 0; i < PROCESS_COUNT_MAX; ++i) {
-        if (_process_list[i].metadata.pid == pid) {
+        if (_process_list[i].metadata.state != Inactive && _process_list[i].metadata.pid == pid) {
             if (_process_list[i].metadata.state == PROCESS_STATE_FINISHED ||
                 _process_list[i].metadata.state == 3) {
                 return -1; // already terminated / invalid
