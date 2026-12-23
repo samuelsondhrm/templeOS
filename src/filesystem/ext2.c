@@ -1732,6 +1732,11 @@ int8_t delete(struct EXT2DriverRequest request) {
         return -1; // Parent is not a directory
     }
     
+    // "." and ".." belong to the directory itself
+    if (request.name[0] == '.' && (request.name_len == 1 || (request.name_len == 2 && request.name[1] == '.'))) {
+        return -1;
+    }
+
     // 2. Find the file/directory to delete in parent
     uint8_t parent_block[BLOCK_SIZE];
     read_blocks(parent_block, parent_inode.i_block[0], 1);
