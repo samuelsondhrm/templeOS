@@ -38,6 +38,7 @@ struct ProcessControlBlock* process_get_current_running_pcb_pointer(void) {
 
 int32_t process_create_user_process(struct EXT2DriverRequest request) {
     int32_t retcode = PROCESS_CREATE_SUCCESS; 
+    scheduler_cleanup_terminated_processes();
     if (process_manager_state.active_process_count >= PROCESS_COUNT_MAX) {
         retcode = PROCESS_CREATE_FAIL_MAX_PROCESS_EXCEEDED;
         goto exit_cleanup;

@@ -139,15 +139,8 @@ __attribute__((noreturn)) void scheduler_switch_to_next_process(void){
 void scheduler_cleanup_terminated_processes() {
     for (int i = 0; i < PROCESS_COUNT_MAX; ++i) {
         if (_process_list[i].metadata.state == Terminated) {
-            _process_list[i].metadata.pid = PROCESS_COUNT_MAX+1;
-            _process_list[i].metadata.state = Inactive;
-            _process_list[i].metadata.process_name[0] = '\0';
+            paging_free_page_directory(_process_list[i].context.page_directory_virtual_addr);
             memset(&_process_list[i], 0, sizeof(struct ProcessControlBlock));
-            
-            // Decrement active process count
-            if (process_manager_state.active_process_count > 0) {
-                process_manager_state.active_process_count--;
-            }
         }
     }
 }
