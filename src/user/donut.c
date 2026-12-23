@@ -37,14 +37,13 @@ int8_t b[1760], z[1760];
 void main() {
     int sA=1024,cA=0,sB=1024,cB=0,_;
     char c = 0;
+    clear_screen();
     for (;;) {
         // --- Check for 'q' before drawing ---
         c = 0;
         syscall(4, (uint32_t)&c, 0, 0);
         if (c == 'q' || c == 'Q') return;
 
-        set_cursor(0, 0);
-        clear_screen();
         for (int i = 0; i < 1760; i++) b[i] = 32, z[i] = 127;
         int sj=0, cj=1024;
         for (int j = 0; j < 90; j++) {
@@ -72,6 +71,7 @@ void main() {
             }
             R(9, 7, cj, sj)
         }
+        set_cursor(0, 0);
         for (int k = 0; k < 1760; k++)
             print_char(k % 80 ? b[k] : '\n', 0x0F);
         R(5, 7, cA, sA);
