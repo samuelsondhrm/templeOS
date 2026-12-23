@@ -12,6 +12,7 @@
 #define SYS_PUTSTRING     6
 #define SYS_ACTIVATE_KB   7
 #define SYS_GET_DIR_ENTRY 11
+#define SYS_YIELD         61
 #define EXT2_FT_UNKNOWN 0 // Unknown File Type
 #define EXT2_FT_REG_FILE 1 // Regular File
 #define EXT2_FT_DIR 2 // Directory
@@ -900,6 +901,7 @@ static void cmd_exec_wrapper(char *filename) {
     int32_t pid = execute_program(filename);
     
     if (pid > 0) {
+        syscall(SYS_YIELD, 0, 0, 0); // let the program print before the next prompt
         print_str("\n", 0x0A);
     } else {
         print_str("exec: command not found (in CWD or PATH)\n", 0x0C);
@@ -1249,6 +1251,7 @@ static void process_command(char *cmd) {
         int32_t pid = execute_program(cmd);
         
         if (pid > 0) {
+            syscall(SYS_YIELD, 0, 0, 0); // let the program print before the next prompt
             print_str("\n", 0x0A);
         } else {
             print_str("Unknown command: ", 0x0C);

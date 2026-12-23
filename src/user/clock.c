@@ -22,7 +22,7 @@ void sleep(int loops) {
 int main() {
     struct CMOSTime time_data;
     char time_str[TIME_STR_LEN + 1];
-    syscall(SYS_PUTSTRING, (uint32_t)"[clock started]\n", (uint32_t)15, 0);
+    syscall(SYS_PUTSTRING, (uint32_t)"[clock started]\n", (uint32_t)16, 0x0F);
 
     int8_t last_second = -1;
 
