@@ -525,8 +525,6 @@ int8_t read_directory_count(struct EXT2DriverRequest *request) {
     uint32_t buffer_size = request->buffer_size;
     
     uint8_t block[BLOCK_SIZE];
-    uint32_t entries_found = 0;
-    uint32_t real_entries = 0; // Count only non-special entries
 
     // --- 1. Read direct blocks (0-11)
     for (int i = 0; i < 12 && parent_inode.i_block[i] != 0; i++) {
@@ -548,18 +546,7 @@ int8_t read_directory_count(struct EXT2DriverRequest *request) {
             // Copy the entire directory entry including padding
             memcpy(buffer + buffer_offset, entry, entry->rec_len);
             
-            // Check if this is a special entry (. or ..)
-            char entry_name[256] = {0};
-            memcpy(entry_name, (uint8_t*)entry + sizeof(struct EXT2DirectoryEntry), entry->name_len);
-            entry_name[entry->name_len] = '\0';
-            
-            bool is_special = (strcmp(entry_name, ".") == 0) || (strcmp(entry_name, "..") == 0);
-            if (!is_special) {
-                real_entries++; // Only count non-special entries
-            }
-            
             buffer_offset += entry->rec_len;
-            entries_found++;
             offset += entry->rec_len;
         }
     }
@@ -1384,7 +1371,6 @@ int8_t write(struct EXT2DriverRequest *request) {
         uint32_t num_blocks = (request->buffer_size + BLOCK_SIZE - 1) / BLOCK_SIZE;
         uint32_t remaining_size = request->buffer_size;
         uint8_t *buf_ptr = (uint8_t *)request->buf;
-        uint32_t written_blocks = 0;
 
         // --- Direct Blocks (indeks 0 s/d 11) ---
         uint32_t n_direct = (num_blocks > 12) ? 12 : num_blocks;
@@ -1397,7 +1383,6 @@ int8_t write(struct EXT2DriverRequest *request) {
             write_blocks(buf_ptr, blk, 1);
             buf_ptr += to_write;
             remaining_size = (remaining_size > BLOCK_SIZE) ? remaining_size - BLOCK_SIZE : 0;
-            written_blocks++;
         }
 
         // --- Single Indirect Block (indeks 12) ---
@@ -1417,7 +1402,6 @@ int8_t write(struct EXT2DriverRequest *request) {
                 write_blocks(buf_ptr, blk, 1);
                 buf_ptr += to_write;
                 remaining_size = (remaining_size > BLOCK_SIZE) ? remaining_size - BLOCK_SIZE : 0;
-                written_blocks++;
             }
             write_pointer_block(single_indirect, pointers);
         }
@@ -1443,7 +1427,6 @@ int8_t write(struct EXT2DriverRequest *request) {
                     buf_ptr += to_write;
                     remaining_size = (remaining_size > BLOCK_SIZE) ? remaining_size - BLOCK_SIZE : 0;
                     blocks_left--;
-                    written_blocks++;
                 }
                 write_pointer_block(indirectBlock, indirectPointers);
             }
@@ -1476,7 +1459,6 @@ int8_t write(struct EXT2DriverRequest *request) {
                         buf_ptr += to_write;
                         remaining_size = (remaining_size > BLOCK_SIZE) ? remaining_size - BLOCK_SIZE : 0;
                         blocks_left--;
-                        written_blocks++;
                     }
                     write_pointer_block(single_ind, pointers_level3);
                 }
