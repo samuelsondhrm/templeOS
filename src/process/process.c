@@ -219,9 +219,8 @@ int32_t process_get_process_list(struct ProcessInfo *buf, uint32_t max_entries) 
             buf[written].pid = pcb->metadata.pid;
             buf[written].state = pcb->metadata.state;
             if (pcb->metadata.process_name[0] != '\0') {
-                // safe copy up to 31 chars
                 size_t j;
-                for (j = 0; j < 31 && pcb->metadata.process_name[j]; ++j) {
+                for (j = 0; j < sizeof(buf->process_name) - 1 && pcb->metadata.process_name[j]; ++j) {
                     buf[written].process_name[j] = pcb->metadata.process_name[j];
                 }
                 buf[written].process_name[j] = '\0';

@@ -73,7 +73,7 @@ struct Context {
 
 struct ProcessControlBlock {
     struct {
-        char process_name[8];
+        char process_name[PROCESS_NAME_LENGTH_MAX];
         uint32_t pid;
         enum PROCESS_STATE state;
         int exit_code;
