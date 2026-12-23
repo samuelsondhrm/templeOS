@@ -38,7 +38,7 @@ process_context_switch:
     mov esi, [ecx + 0x4] 
     mov edi, [ecx + 0]
 
-    mov eax, [ecx + 0x14] ; eax, pushed after cr3 because we used it to hold page_directory_virtual_address
+    mov eax, [ecx + 0x1c] ; eax, pushed after cr3 because we used it to hold page_directory_virtual_address
     mov ecx, [ecx + 0x18] ; ecx, goes last because we used it to hold ctx
 
 
