@@ -38,6 +38,11 @@ static char current_path[256];
 static char path_dirs[MAX_PATH_DIRS][64];
 static int path_count = 0;
 
+#define BIG_BUFFER_SIZE (2 * 1024 * 1024) // Buffer besar untuk file video
+
+// Buffer di BSS
+static uint8_t fs_buffer[BIG_BUFFER_SIZE];
+
 struct EXT2DriverRequest
 {
     void *buf; 
@@ -254,6 +259,42 @@ static void cmd_ls(void) {
     print_char('\n', 0x0F);
 }
 
+static int get_entry(uint32_t parent_inode, char *name, int name_len, struct EXT2DirectoryEntry *entry, uint32_t *size) {
+    struct EXT2DriverRequest req = {
+        .buf = entry,
+        .buffer_size = sizeof(*entry),
+        .parent_inode = parent_inode,
+        .name = name,
+        .name_len = name_len,
+        .is_directory = false
+    };
+
+    int8_t result = 0;
+    syscall(SYS_GET_DIR_ENTRY, (uint32_t)&req, (uint32_t)&result, (uint32_t)size);
+    return result;
+}
+
+// Splits a path into the inode of its parent directory and its last name.
+// Returns 0 if one of the directories on the way does not exist.
+static int resolve_path(char *path, uint32_t *parent_inode, char **name) {
+    int len = strlenn(path);
+    while (len > 1 && path[len - 1] == '/') path[--len] = '\0';
+
+    *parent_inode = (*path == '/') ? ROOT_INODE : current_dir_inode;
+    char *part = path;
+    for (char *c = path; *c; c++) {
+        if (*c != '/') continue;
+        if (c > part) {
+            struct EXT2DirectoryEntry entry;
+            if (get_entry(*parent_inode, part, c - part, &entry, 0) != 0 || entry.file_type != EXT2_FT_DIR) return 0;
+            *parent_inode = entry.inode;
+        }
+        part = c + 1;
+    }
+    *name = *part ? part : ".";
+    return 1;
+}
+
 static void cmd_mkdir(char *dirname) {
     while (*dirname == ' ') dirname++;
     if (dirname[0] == '\0') {
@@ -261,6 +302,12 @@ static void cmd_mkdir(char *dirname) {
         return;
     }
     
+    uint32_t parent_inode;
+    if (!resolve_path(dirname, &parent_inode, &dirname)) {
+        print_str("mkdir: failed\n", 0x0C);
+        return;
+    }
+
     uint8_t buffer[512];
     /*
     struct EXT2DriverRequest
@@ -278,7 +325,7 @@ static void cmd_mkdir(char *dirname) {
         .buf = buffer, 
         .name = dirname, 
         .name_len = strlenn(dirname),
-        .parent_inode =  current_dir_inode,
+        .parent_inode =  parent_inode,
         .buffer_size = sizeof(buffer), 
         .is_directory = true
     };
@@ -293,22 +340,12 @@ static void cmd_mkdir(char *dirname) {
     }
 }
 
-static void cmd_cd(char *dirname) {
-    // Skip leading spaces
-    while (*dirname == ' ') dirname++;
-    
-    // cd with no args or "/" goes to root
-    if (dirname[0] == '\0' || str_eqq(dirname, "/")) {
-        current_dir_inode = ROOT_INODE;
-        current_path[0] = '/';
-        current_path[1] = '\0';
-        return;
-    }
-    
+// Moves into one directory. Returns 0 on success.
+static int cd_step(char *dirname) {
     // Handle ".."
     if (str_eqq(dirname, "..")) {
         if (current_dir_inode == ROOT_INODE) {
-            return;  // Already at root
+            return 0;  // Already at root
         }
         
         // Get parent directory inode using ".." entry
@@ -327,7 +364,7 @@ static void cmd_cd(char *dirname) {
         
         if (result != 0) {
             print_str("cd: could not access parent directory\n", 0x0C);
-            return;
+            return 1;
         }
         
         current_dir_inode = entry_info.inode;
@@ -339,12 +376,12 @@ static void cmd_cd(char *dirname) {
         } else {
             current_path[1] = '\0';  // Set to "/"
         }
-        return;
+        return 0;
     }
     
     // Handle "."
     if (str_eqq(dirname, ".")) {
-        return;  // Stay in current directory
+        return 0;  // Stay in current directory
     }
     
     // Try to find the directory
@@ -366,7 +403,7 @@ static void cmd_cd(char *dirname) {
         print_str("cd: no such directory: ", 0x0C);
         print_str(dirname, 0x0C);
         print_str("\n", 0x0C);
-        return;
+        return 1;
     }
     
     // Check if it's a directory
@@ -374,7 +411,7 @@ static void cmd_cd(char *dirname) {
         print_str("cd: not a directory: ", 0x0C);
         print_str(dirname, 0x0C);
         print_str("\n", 0x0C);
-        return;
+        return 1;
     }
     
     // Update current directory
@@ -386,6 +423,36 @@ static void cmd_cd(char *dirname) {
         current_path[pathlen++] = '/';
     }
     strcpyy(current_path + pathlen, dirname);
+    return 0;
+}
+
+static void cmd_cd(char *dirname) {
+    // Skip leading spaces
+    while (*dirname == ' ') dirname++;
+
+    uint32_t old_inode = current_dir_inode;
+    char old_path[256];
+    strcpyy(old_path, current_path);
+
+    // cd with no args or a leading "/" starts from root
+    if (dirname[0] == '\0' || dirname[0] == '/') {
+        current_dir_inode = ROOT_INODE;
+        current_path[0] = '/';
+        current_path[1] = '\0';
+    }
+
+    while (*dirname) {
+        char *end = dirname;
+        while (*end && *end != '/') end++;
+        char *next = *end ? end + 1 : end;
+        *end = '\0';
+        if (*dirname && cd_step(dirname) != 0) {
+            current_dir_inode = old_inode;
+            strcpyy(current_path, old_path);
+            return;
+        }
+        dirname = next;
+    }
 }
 
 static void cmd_cat(char *filename) {
@@ -395,13 +462,19 @@ static void cmd_cat(char *filename) {
         return;
     }
 
+    uint32_t parent_inode;
+    if (!resolve_path(filename, &parent_inode, &filename)) {
+        print_str("cat: cannot read file\n", 0x0C);
+        return;
+    }
+
     uint8_t buffer[2048];
     for (int i = 0; i < 2048; i++) buffer[i] = 0;
 
     struct EXT2DriverRequest req = {
         .buf = buffer,
         .buffer_size = sizeof(buffer),
-        .parent_inode = current_dir_inode,
+        .parent_inode = parent_inode,
         .name = filename,
         .name_len = strlenn(filename),
         .is_directory = false
@@ -425,11 +498,17 @@ static void cmd_touch(char *filename) {
         return;
     }
     
+    uint32_t parent_inode;
+    if (!resolve_path(filename, &parent_inode, &filename)) {
+        print_str("touch: failed\n", 0x0C);
+        return;
+    }
+
     char *content = "test";
     struct EXT2DriverRequest req = {
         .buf = content,
         .buffer_size = strlenn(content),
-        .parent_inode = current_dir_inode,
+        .parent_inode = parent_inode,
         .name = filename,
         .name_len = strlenn(filename),
         .is_directory = false
@@ -445,6 +524,29 @@ static void cmd_touch(char *filename) {
     }
 }
 
+// Returns 0 on success
+static int delete_file(char *path) {
+    uint32_t parent_inode;
+    char *name;
+    struct EXT2DirectoryEntry entry;
+    if (!resolve_path(path, &parent_inode, &name) ||
+        get_entry(parent_inode, name, strlenn(name), &entry, 0) != 0 ||
+        entry.inode == current_dir_inode) return 1; // Never delete the directory the shell is in
+
+    struct EXT2DriverRequest req = {
+        .buf = 0,
+        .buffer_size = 0,
+        .parent_inode = parent_inode,
+        .name = name,
+        .name_len = strlenn(name),
+        .is_directory = false
+    };
+    
+    int8_t result = 0;
+    syscall(SYS_DELETE, (uint32_t)&req, (uint32_t)&result, 0);
+    return result;
+}
+
 static void cmd_rm(char *filename) {
     while (*filename == ' ') filename++;
     if (filename[0] == '\0') {
@@ -452,23 +554,54 @@ static void cmd_rm(char *filename) {
         return;
     }
 
-    struct EXT2DriverRequest req = {
-        .buf = 0,
-        .buffer_size = 0,
-        .parent_inode = current_dir_inode,
-        .name = filename,
-        .name_len = strlenn(filename),
-        .is_directory = false
-    };
-    
-    int8_t result = 0;
-    syscall(SYS_DELETE, (uint32_t)&req, (uint32_t)&result, 0);
-    
-    if (result == 0) {
+    if (delete_file(filename) == 0) {
         print_str("File removed\n", 0x0A);
     } else {
         print_str("rm: failed\n", 0x0C);
     }
+}
+
+// Copies src to dest. Returns 0 on success, 1 if src cannot be read, 2 if dest cannot be written.
+static int copy_file(char *src, char *dest) {
+    uint32_t src_parent, dest_parent, size;
+    char *src_name, *dest_name;
+    struct EXT2DirectoryEntry entry;
+
+    if (!resolve_path(src, &src_parent, &src_name) ||
+        get_entry(src_parent, src_name, strlenn(src_name), &entry, &size) != 0) return 1;
+
+    struct EXT2DriverRequest read_req = {
+        .buf = fs_buffer,
+        .buffer_size = sizeof(fs_buffer),
+        .parent_inode = src_parent,
+        .name = src_name,
+        .name_len = strlenn(src_name),
+        .is_directory = false
+    };
+
+    int8_t res = 0;
+    syscall(SYS_READ, (uint32_t)&read_req, (uint32_t)&res, 0);
+    if (res != 0) return 1;
+
+    if (!resolve_path(dest, &dest_parent, &dest_name)) return 2;
+
+    // A destination that is a directory keeps the source name
+    if (get_entry(dest_parent, dest_name, strlenn(dest_name), &entry, 0) == 0 && entry.file_type == EXT2_FT_DIR) {
+        dest_parent = entry.inode;
+        dest_name = src_name;
+    }
+
+    struct EXT2DriverRequest write_req = {
+        .buf = fs_buffer,
+        .buffer_size = size,
+        .parent_inode = dest_parent,
+        .name = dest_name,
+        .name_len = strlenn(dest_name),
+        .is_directory = false
+    };
+
+    syscall(SYS_WRITE, (uint32_t)&write_req, (uint32_t)&res, 0);
+    return res == 0 ? 0 : 2;
 }
 
 static void cmd_cp(char *args) {
@@ -489,41 +622,12 @@ static void cmd_cp(char *args) {
         return;
     }
 
-    uint8_t buffer[2048];
-    for (int i = 0; i < 2048; i++) buffer[i] = 0;
-
-    struct EXT2DriverRequest read_req = {
-        .buf = buffer,
-        .buffer_size = sizeof(buffer),
-        .parent_inode = current_dir_inode,
-        .name = src,
-        .name_len = strlenn(src),
-        .is_directory = false
-    };
-    
-    int8_t res = 0;
-    syscall(SYS_READ, (uint32_t)&read_req, (uint32_t)&res, 0);
-    
-    if (res != 0) {
-        print_str("cp: cannot read source\n", 0x0C);
-        return;
-    }
-    
-    uint32_t data_len = strlenn((char*)buffer);
-    
-    struct EXT2DriverRequest write_req = {
-        .buf = buffer,
-        .buffer_size = data_len,
-        .parent_inode = current_dir_inode,
-        .name = dest,
-        .name_len = strlenn(dest),
-        .is_directory = false
-    };
-    
-    syscall(SYS_WRITE, (uint32_t)&write_req, (uint32_t)&res, 0);
+    int res = copy_file(src, dest);
     
     if (res == 0) {
         print_str("File copied\n", 0x0A);
+    } else if (res == 1) {
+        print_str("cp: cannot read source\n", 0x0C);
     } else {
         print_str("cp: failed\n", 0x0C);
     }
@@ -548,89 +652,13 @@ static void cmd_mv(char *args) {
         return;
     }
 
-    // 1. BACA SOURCE FILE
-    uint8_t buffer[2048];
-    for (int i = 0; i < 2048; i++) buffer[i] = 0;
-    
-    struct EXT2DriverRequest read_req = {
-        .buf = buffer,
-        .buffer_size = sizeof(buffer),
-        .parent_inode = current_dir_inode,
-        .name = s,
-        .name_len = strlenn(s),
-        .is_directory = false
-    };
-    
-    int8_t res = 0;
-    syscall(SYS_READ, (uint32_t)&read_req, (uint32_t)&res, 0);
-    
-    if (res != 0) {
+    int res = copy_file(s, d);
+
+    if (res == 1) {
         print_str("mv: cannot read source\n", 0x0C);
-        return;
-    }
-    
-    uint32_t len = strlenn((char*)buffer);
-
-    // 2. CEK DESTINATION (Apakah Direktori?)
-    struct EXT2DirectoryEntry d_entry;
-    struct EXT2DriverRequest check_req = {
-        .buf = &d_entry,
-        .buffer_size = sizeof(d_entry),
-        .parent_inode = current_dir_inode,
-        .name = d,
-        .name_len = strlenn(d),
-        .is_directory = true
-    };
-    
-    // Hapus trailing slash sementara untuk pengecekan (misal "folder/" -> "folder")
-    int d_len = strlenn(d);
-    if (d_len > 0 && d[d_len-1] == '/') {
-        d[d_len-1] = '\0';
-        check_req.name_len--;
-    }
-
-    int8_t check_res = 0;
-    syscall(SYS_GET_DIR_ENTRY, (uint32_t)&check_req, (uint32_t)&check_res, 0);
-
-    uint32_t target_parent_inode = current_dir_inode;
-    char *target_name = d;
-
-    if (check_res == 0 && d_entry.file_type == EXT2_FT_DIR) {
-        target_parent_inode = d_entry.inode;
-        
-        target_name = s;
-        char *slash = strrchrr(s, '/');
-        if (slash) target_name = slash + 1;
-    } 
-
-    struct EXT2DriverRequest write_req = {
-        .buf = buffer,
-        .buffer_size = len,
-        .parent_inode = target_parent_inode,
-        .name = target_name,
-        .name_len = strlenn(target_name),
-        .is_directory = false
-    };
-    
-    syscall(SYS_WRITE, (uint32_t)&write_req, (uint32_t)&res, 0);
-    
-    if (res != 0) {
+    } else if (res != 0) {
         print_str("mv: cannot write destination\n", 0x0C);
-        return;
-    }
-    
-    struct EXT2DriverRequest del_req = {
-        .buf = 0,
-        .buffer_size = 0,
-        .parent_inode = current_dir_inode,
-        .name = s,
-        .name_len = strlenn(s),
-        .is_directory = false
-    };
-    
-    syscall(SYS_DELETE, (uint32_t)&del_req, (uint32_t)&res, 0);
-    
-    if (res == 0) {
+    } else if (delete_file(s) == 0) {
         print_str("File moved\n", 0x0A);
     } else {
         print_str("mv: source removed failed (duplicate?)\n", 0x0E);
@@ -833,10 +861,16 @@ static int32_t execute_program(char *filename) {
     int32_t ret_val = -1;
 
     // 1. Coba di Current Working Directory (CWD)
-    req.parent_inode = current_dir_inode;
+    uint32_t parent_inode;
+    char *name;
+    if (!resolve_path(filename, &parent_inode, &name)) return -1;
+    req.parent_inode = parent_inode;
+    req.name = name;
+    req.name_len = strlenn(name);
     syscall(8, (uint32_t)&req, (uint32_t)&ret_val, 0);
     
     if (ret_val > 0) return ret_val; // Success in CWD
+    if (name != filename) return -1; // A path is not searched in PATH
 
     // 2. Jika gagal, coba cari di setiap direktori PATH
     for (int i = 0; i < path_count; i++) {
@@ -970,10 +1004,6 @@ static void cmd_export(char *args) {
 
 #define VGA_WIDTH 80
 #define VGA_HEIGHT 25
-#define BIG_BUFFER_SIZE (2 * 1024 * 1024) // Buffer besar untuk file video
-
-// Buffer di BSS
-static uint8_t fs_buffer[BIG_BUFFER_SIZE];
 // Buffer frame text (80x25)
 static char frame_output[VGA_WIDTH * VGA_HEIGHT + 1];
 

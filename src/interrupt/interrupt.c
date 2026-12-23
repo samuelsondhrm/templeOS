@@ -100,7 +100,13 @@ void syscall_handler(struct InterruptFrame frame) {
         {
             struct EXT2DriverRequest* req = (struct EXT2DriverRequest*) frame.cpu.general.ebx;
             int8_t* result = (int8_t*) frame.cpu.general.ecx;
+            uint32_t* size = (uint32_t*) frame.cpu.general.edx; // optional file size
             *result = get_dir_entry(req);
+            if (*result == 0 && size) {
+                struct EXT2Inode inode;
+                read_inode(((struct EXT2DirectoryEntry*) req->buf)->inode, &inode);
+                *size = inode.i_size;
+            }
             break;
         }
         case 12: // SYS SET CURSOR
