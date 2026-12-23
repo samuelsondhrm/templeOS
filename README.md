@@ -1,10 +1,23 @@
+# TempleOS
+
+A small 32-bit x86 operating system in C and assembly, with its own kernel, EXT2 file system, multitasking and shell.
+
+<p align="center"><img src="docs/preview.gif" alt="TempleOS boots in QEMU, lists files, creates a directory, runs a clock in the background, lists processes and draws a spinning ASCII donut" width="860"></p>
+
+It boots with GRUB and runs in QEMU. The demo shows the boot screen, the shell, a clock that keeps running in the background, the process list, and the ASCII donut program.
+
+- **Kernel:** 32-bit protected mode, GDT, interrupts, paging, and user programs in ring 3.
+- **Multitasking:** process control blocks, context switching, and a round-robin scheduler.
+- **Storage:** an ATA disk driver and an EXT2 file system for reading, writing, and deleting files and folders.
+- **Drivers and programs:** keyboard, text screen, clock, and PC speaker, plus a shell, `clock`, `donut`, and `axelf`.
+
+To build and run it, see [Cara Menjalankan Program](#-cara-menjalankan-program).
+
+This is a student project, not the original TempleOS. The name is a tribute to Terry A. Davis. Course project for IF2130 Operating Systems, ITB. The rest of this README is in Indonesian.
+
 <p align="center">
-  <img src="TempleOS_logo.png" />
+  <img src="TempleOS_logo.png" alt="TempleOS logo" />
 </p>
-
-# TempleOS — IF2130 Operating Systems Version
-
-> A 32-bit Operating System for the IF2130 Operating Systems course. Boots with GRUB, runs in QEMU, and features according to specifications.
 
 # Wahyu Digital yang Menggetarkan Jiwa
 
@@ -111,10 +124,12 @@ Ikuti langkah-langkah berikut untuk mengompilasi dan menjalankan OS:
     make clean
     ```
 
-3.  **Build dan Run (Otomatis)**
-    Perintah ini akan melakukan kompilasi kernel, membuat image disk, membuat ISO, dan langsung menjalankan QEMU.
+3.  **Build dan Run**
+    `make all` melakukan kompilasi kernel, membuat image disk, memasukkan program user, dan membuat ISO. `make run` menjalankan hasilnya di QEMU.
 
     ```bash
+    mkdir -p bin
+    make all
     make run
     ```
 
