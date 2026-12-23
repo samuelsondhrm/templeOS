@@ -39,7 +39,8 @@ void syscall_handler(struct InterruptFrame frame) {
             break;
             
         case 4:  // SYS_GET_KEYBOARD
-            get_keyboard_buffer((char*) frame.cpu.general.ebx);
+            if (process_owns_keyboard()) get_keyboard_buffer((char*) frame.cpu.general.ebx);
+            else *(char*) frame.cpu.general.ebx = 0;
             break;
             
         case 5:  

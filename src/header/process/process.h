@@ -77,6 +77,7 @@ struct ProcessControlBlock {
         uint32_t pid;
         enum PROCESS_STATE state;
         int exit_code;
+        bool reads_keyboard;
     } metadata;
 
     struct Context context;
@@ -104,6 +105,14 @@ extern struct ProcessControlBlock _process_list[PROCESS_COUNT_MAX];
  * @return Will return NULL if there's no running process
  */
 struct ProcessControlBlock* process_get_current_running_pcb_pointer(void);
+
+/**
+ * Keys go to the newest running process that reads the keyboard,
+ * so a program and the shell do not take each other's keys.
+ * 
+ * @return True if the current process may take the next key
+ */
+bool process_owns_keyboard(void);
 
 /**
  * Create new user process and setup the virtual address space.

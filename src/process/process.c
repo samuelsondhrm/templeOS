@@ -36,6 +36,17 @@ struct ProcessControlBlock* process_get_current_running_pcb_pointer(void) {
     return NULL;
 }
 
+bool process_owns_keyboard(void) {
+    struct ProcessControlBlock *current = process_get_current_running_pcb_pointer();
+    current->metadata.reads_keyboard = true;
+    for (int i = 0; i < PROCESS_COUNT_MAX; ++i) {
+        if (_process_list[i].metadata.reads_keyboard &&
+            _process_list[i].metadata.state != PROCESS_STATE_FINISHED &&
+            _process_list[i].metadata.pid > current->metadata.pid) return false;
+    }
+    return true;
+}
+
 int32_t process_create_user_process(struct EXT2DriverRequest request) {
     int32_t retcode = PROCESS_CREATE_SUCCESS; 
     scheduler_cleanup_terminated_processes();
